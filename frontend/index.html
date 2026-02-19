@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ruteplanlegger - OR-Tools</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gradient-to-br from-gray-50 to-gray-100">
+    <div id="app" class="min-h-screen p-4">
+        <div class="max-w-7xl mx-auto">
+            <!-- Header -->
+            <div class="mb-8">
+                <h1 class="text-4xl font-bold text-gray-900 mb-2">Ruteplanlegger</h1>
+                <p class="text-lg text-gray-600">Optimiser leveringsruter med OR-Tools</p>
+            </div>
+
+            <!-- Error Message -->
+            <div id="errorBox" style="display: none;" class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg mb-6"></div>
+
+            <!-- Input Section -->
+            <div class="space-y-6 mb-8">
+                <!-- Locations -->
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">Lokasjoner</h2>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+                        <input type="text" id="locName" placeholder="Navn" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <input type="number" id="locLat" placeholder="Breddegrad" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <input type="number" id="locLon" placeholder="Lengdegrad" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <input type="number" id="locDemand" placeholder="Etterspørsel" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <button onclick="addLocation()" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg transition">
+                            + Legg til
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm" id="locTable">
+                            <thead class="bg-gray-100">
+                                <tr>
+                                    <th class="px-4 py-2 text-left">ID</th>
+                                    <th class="px-4 py-2 text-left">Navn</th>
+                                    <th class="px-4 py-2 text-left">Breddegrad</th>
+                                    <th class="px-4 py-2 text-left">Lengdegrad</th>
+                                    <th class="px-4 py-2 text-left">Etterspørsel</th>
+                                    <th class="px-4 py-2 text-center">Handling</th>
+                                </tr>
+                            </thead>
+                            <tbody id="locTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Vehicles -->
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h2 class="text-2xl font-bold text-gray-800 mb-4">Kjøretøy</h2>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-6">
+                        <input type="number" id="vehicleCapacity" placeholder="Kapasitet" value="100" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <input type="number" id="vehicleStart" placeholder="Start lokasjon" value="1" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <input type="number" id="vehicleEnd" placeholder="Slutt lokasjon" value="1" class="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-green-500">
+                        <button onclick="addVehicle()" class="col-span-2 bg-green-500 hover:bg-green-600 text-white px-4 py-2 rounded-lg transition">
+                            + Legg til kjøretøy
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" id="vehicleList"></div>
+                </div>
+            </div>
+
+            <!-- Optimize Button -->
+            <div class="mb-8">
+                <button id="optimizeBtn" onclick="optimizeRoutes()" class="bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-bold py-3 px-8 rounded-lg transition text-lg">
+                    ⚡ Optimer ruter
+                </button>
+            </div>
+
+            <!-- Results -->
+            <div id="resultsBox" style="display: none;" class="bg-white rounded-lg shadow p-6">
+                <h2 class="text-2xl font-bold text-gray-800 mb-2">Resultat</h2>
+                <div class="flex items-center gap-2 text-lg text-gray-600 mb-6">
+                    <span>Total avstand: <span class="font-bold text-blue-600" id="totalDistance">0</span> m</span>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6" id="routesList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:8000';
+        let locations = [
+            { id: 1, name: 'Depot', latitude: 59.9139, longitude: 10.7522, demand: 0 },
+            { id: 2, name: 'Kunde A', latitude: 59.9311, longitude: 10.7557, demand: 20 },
+            { id: 3, name: 'Kunde B', latitude: 59.9035, longitude: 10.7743, demand: 15 }
+        ];
+        let vehicles = [
+            { id: 1, capacity: 100, start_location: 1, end_location: 1 }
+        ];
+
+        function renderLocations() {
+            const tbody = document.getElementById('locTableBody');
+            tbody.innerHTML = locations.map(loc => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="px-4 py-2">${loc.id}</td>
+                    <td class="px-4 py-2">${loc.name}</td>
+                    <td class="px-4 py-2">${loc.latitude.toFixed(4)}</td>
+                    <td class="px-4 py-2">${loc.longitude.toFixed(4)}</td>
+                    <td class="px-4 py-2">${loc.demand}</td>
+                    <td class="px-4 py-2 text-center">
+                        <button onclick="removeLocation(${loc.id})" class="text-red-500 hover:text-red-700">❌</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderVehicles() {
+            const list = document.getElementById('vehicleList');
+            const colors = ['bg-blue-100', 'bg-purple-100', 'bg-orange-100', 'bg-pink-100'];
+            list.innerHTML = vehicles.map((veh, idx) => `
+                <div class="${colors[idx % colors.length]} rounded-lg p-4 border-2">
+                    <div class="flex justify-between items-start mb-3">
+                        <h3 class="font-bold">Kjøretøy ${veh.id}</h3>
+                        <button onclick="removeVehicle(${veh.id})" class="text-red-500">❌</button>
+                    </div>
+                    <div class="text-sm space-y-1">
+                        <p><span class="font-semibold">Kapasitet:</span> ${veh.capacity} kg</p>
+                        <p><span class="font-semibold">Start:</span> Lokasjon ${veh.start_location}</p>
+                        <p><span class="font-semibold">Slutt:</span> Lokasjon ${veh.end_location}</p>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function addLocation() {
+            const name = document.getElementById('locName').value;
+            const lat = parseFloat(document.getElementById('locLat').value);
+            const lon = parseFloat(document.getElementById('locLon').value);
+            const demand = parseInt(document.getElementById('locDemand').value) || 0;
+
+            if (name && !isNaN(lat) && !isNaN(lon)) {
+                const id = Math.max(0, ...locations.map(l => l.id)) + 1;
+                locations.push({ id, name, latitude: lat, longitude: lon, demand });
+                document.getElementById('locName').value = '';
+                document.getElementById('locLat').value = '';
+                document.getElementById('locLon').value = '';
+                document.getElementById('locDemand').value = '';
+                renderLocations();
+            }
+        }
+
+        function removeLocation(id) {
+            locations = locations.filter(l => l.id !== id);
+            renderLocations();
+        }
+
+        function addVehicle() {
+            const capacity = parseInt(document.getElementById('vehicleCapacity').value);
+            const start = parseInt(document.getElementById('vehicleStart').value);
+            const end = parseInt(document.getElementById('vehicleEnd').value);
+
+            if (capacity > 0) {
+                const id = Math.max(0, ...vehicles.map(v => v.id)) + 1;
+                vehicles.push({ id, capacity, start_location: start, end_location: end });
+                renderVehicles();
+            }
+        }
+
+        function removeVehicle(id) {
+            vehicles = vehicles.filter(v => v.id !== id);
+            renderVehicles();
+        }
+
+        async function optimizeRoutes() {
+            const errorBox = document.getElementById('errorBox');
+            errorBox.style.display = 'none';
+
+            if (locations.length < 2 || vehicles.length === 0) {
+                errorBox.textContent = 'Minst 2 lokasjoner og 1 kjøretøy må være oppgitt';
+                errorBox.style.display = 'block';
+                return;
+            }
+
+            try {
+                document.getElementById('optimizeBtn').disabled = true;
+                document.getElementById('optimizeBtn').textContent = '⏳ Optimerer...';
+
+                // Calculate distance matrix
+                const distanceMatrix = [];
+                for (let i = 0; i < locations.length; i++) {
+                    const row = [];
+                    for (let j = 0; j < locations.length; j++) {
+                        if (i === j) {
+                            row.push(0);
+                        } else {
+                            const lat1 = locations[i].latitude;
+                            const lon1 = locations[i].longitude;
+                            const lat2 = locations[j].latitude;
+                            const lon2 = locations[j].longitude;
+                            const distance = Math.round(
+                                Math.abs(lat1 - lat2) * 111000 + Math.abs(lon1 - lon2) * 111000
+                            );
+                            row.push(distance);
+                        }
+                    }
+                    distanceMatrix.push(row);
+                }
+
+                // Call API
+                const response = await fetch(`${API_URL}/optimize-routes`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        locations,
+                        vehicles,
+                        distance_matrix: distanceMatrix
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Optimering feilet');
+                }
+
+                const result = await response.json();
+                displayResults(result);
+            } catch (error) {
+                errorBox.textContent = 'Feil ved optimering. Sjekk at backend kjører på http://localhost:8000';
+                errorBox.style.display = 'block';
+            } finally {
+                document.getElementById('optimizeBtn').disabled = false;
+                document.getElementById('optimizeBtn').textContent = '⚡ Optimer ruter';
+            }
+        }
+
+        function displayResults(result) {
+            document.getElementById('totalDistance').textContent = result.total_distance.toLocaleString();
+            
+            const colors = ['bg-blue-100', 'bg-purple-100', 'bg-orange-100', 'bg-pink-100'];
+            const routesList = document.getElementById('routesList');
+            
+            routesList.innerHTML = result.routes.map((route, idx) => `
+                <div class="${colors[idx % colors.length]} rounded-lg p-4 border-2">
+                    <h3 class="text-lg font-bold mb-3">Kjøretøy ${route.vehicle_id}</h3>
+                    <div class="space-y-2 mb-4 text-sm">
+                        <div class="flex justify-between">
+                            <span>Avstand:</span>
+                            <span class="font-semibold">${route.distance.toLocaleString()} m</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Belastning:</span>
+                            <span class="font-semibold">${route.load} kg</span>
+                        </div>
+                    </div>
+                    <div class="bg-white bg-opacity-60 rounded p-3 text-sm">
+                        <div class="flex items-center gap-1 flex-wrap">
+                            ${route.locations.map((locId, idx) => `
+                                <div>
+                                    <span class="bg-white rounded-full w-6 h-6 flex items-center justify-center text-xs font-bold">${locId}</span>
+                                </div>
+                                ${idx < route.locations.length - 1 ? '<span class="text-lg">→</span>' : ''}
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            document.getElementById('resultsBox').style.display = 'block';
+        }
+
+        // Initial render
+        renderLocations();
+        renderVehicles();
+    </script>
+</body>
+</html>
